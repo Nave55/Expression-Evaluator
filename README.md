@@ -30,6 +30,16 @@ eval_expr("* 1 20", true)
 ### Print Ast
 To print the Ast add the compiler flag `-define:PRINT_AST=true`
 
+```odin	
+if val, ok := eval_expr("(2 + 2) / (4-2)"); ok {
+	fmt.println(val)
+}
+
+>> AST: ((2 PLUS 2) SLASH (4 MINUS 2))
+   2
+```
+
+
 ### Valid Tokens
 ```odin
 TokenType :: enum u8 {
