@@ -57,7 +57,13 @@ _init_scanner :: proc(scanner: ^Scanner, source: string) {
 
 _format_error :: proc(scanner: Scanner, r: rune, msg: string) -> string {
 	pos := clamp(scanner.start, 0, max(0, len(scanner.source) - 1))
-	return fmt.tprintf("%s '%c':\n'%s'\n%s^", msg, r, scanner.source, strings.repeat(" ", pos + 1))
+	return fmt.tprintf(
+		"%s '%c':\n'%s'\n%s^",
+		msg,
+		r,
+		scanner.source,
+		strings.repeat(" ", pos + 1),
+	)
 }
 
 _is_digit :: proc(c: rune) -> bool {
@@ -108,18 +114,15 @@ _skip_whitespace :: proc(scanner: ^Scanner) {
 		r := _peek(scanner^)
 
 		switch r {
-		case ' ', '\r', '\t', '\n':
-			_advance(scanner)
-		case '/':
-			if _peek_next(scanner^) == '/' {
-				for _peek(scanner^) != '\n' && !_is_at_end(scanner^) {
-					_advance(scanner)
+		case ' ', '\r', '\t', '\n': _advance(scanner)
+		case '/': if _peek_next(scanner^) == '/' {
+					for _peek(scanner^) != '\n' && !_is_at_end(scanner^) {
+						_advance(scanner)
+					}
+				} else {
+					return
 				}
-			} else {
-				return
-			}
-		case:
-			return
+		case: return
 		}
 	}
 }
@@ -154,35 +157,28 @@ _scan_token :: proc(scanner: ^Scanner) -> Token {
 	}
 
 	switch r {
-	case '(':
-		return _make_token(scanner, .LEFT_PAREN)
-	case ')':
-		return _make_token(scanner, .RIGHT_PAREN)
-	case '.':
-		return _make_token(scanner, .DOT)
-	case '+':
-		return _make_token(scanner, .PLUS)
-	case '-':
-		return _make_token(scanner, .MINUS)
-	case '*':
-		return _make_token(scanner, .STAR)
-	case '/':
-		return _make_token(scanner, .SLASH)
-	case '&':
-		return _make_token(scanner, .AND)
-	case '|':
-		return _make_token(scanner, .OR)
-	case '~':
-		return _make_token(scanner, .XOR)
+	case '(': return _make_token(scanner, .LEFT_PAREN)
+	case ')': return _make_token(scanner, .RIGHT_PAREN)
+	case '.': return _make_token(scanner, .DOT)
+	case '+': return _make_token(scanner, .PLUS)
+	case '-': return _make_token(scanner, .MINUS)
+	case '*': return _make_token(scanner, .STAR)
+	case '/': return _make_token(scanner, .SLASH)
+	case '&': return _make_token(scanner, .AND)
+	case '|': return _make_token(scanner, .OR)
+	case '~': return _make_token(scanner, .XOR)
 	case '%':
-		return _make_token(scanner, _match(scanner, '%') ? .PERCENT_PERCENT : .PERCENT)
+		return _make_token(
+				scanner,
+				_match(scanner, '%') ? .PERCENT_PERCENT : .PERCENT,
+			)
 	case '<':
 		if _match(scanner, '<') {
 			return _make_token(scanner, .SHIFT_LEFT)
 		}
 		return _error_token(
 			scanner^,
-			_format_error(scanner^, r, "Scanner Error - Unexpected rune"),
+			_format_error(scanner^, r, "Unexpected token"),
 		)
 	case '>':
 		if _match(scanner, '>') {
@@ -190,11 +186,14 @@ _scan_token :: proc(scanner: ^Scanner) -> Token {
 		}
 		return _error_token(
 			scanner^,
-			_format_error(scanner^, r, "Scanner Error - Unexpected rune"),
+			_format_error(scanner^, r, "Unexpected token"),
 		)
 	}
 
-	return _error_token(scanner^, _format_error(scanner^, r, "Scanner Error - Unexpected rune"))
+	return _error_token(
+		scanner^,
+		_format_error(scanner^, r, "Unexpected token"),
+	)
 }
 
 Precedence :: enum u8 {
@@ -207,6 +206,12 @@ Precedence :: enum u8 {
 	FACTOR,
 	UNARY,
 	PRIMARY,
+}
+
+Expr :: union {
+	Number_Expr,
+	Unary_Expr,
+	Binary_Expr,
 }
 
 Number_Expr :: f64
@@ -222,11 +227,6 @@ Binary_Expr :: struct {
 	right: ^Expr,
 }
 
-Expr :: union {
-	Number_Expr,
-	Unary_Expr,
-	Binary_Expr,
-}
 
 Parser :: struct {
 	scanner:   Scanner,
@@ -246,13 +246,21 @@ _parser_error :: proc(p: ^Parser, tok: Token, msg: string) {
 		return
 	}
 
+	if tok.type == .END || tok.start >= len(p.scanner.source) {
+		pos := len(p.scanner.source)
+		p.error = fmt.tprintf(
+			"%s at end of input:\n'%s'\n%s^",
+			msg,
+			p.scanner.source,
+			strings.repeat(" ", pos + 1),
+		)
+		p.had_error = true
+		return
+	}
+
 	s := p.scanner
 	s.start = tok.start
-
-	r: rune = ' '
-	if tok.start >= 0 && tok.start < len(s.source) {
-		r = rune(s.source[tok.start])
-	}
+	r := rune(s.source[tok.start])
 
 	p.error = _format_error(s, r, msg)
 	p.had_error = true
@@ -293,20 +301,13 @@ _new_expr :: proc(e: Expr) -> ^Expr {
 
 _infix_precedence :: proc(t: TokenType) -> Precedence {
 	#partial switch t {
-	case .OR:
-		return .OR
-	case .XOR:
-		return .XOR
-	case .AND:
-		return .AND
-	case .SHIFT_LEFT, .SHIFT_RIGHT:
-		return .SHIFT
-	case .PLUS, .MINUS:
-		return .TERM
-	case .STAR, .SLASH, .PERCENT, .PERCENT_PERCENT:
-		return .FACTOR
-	case:
-		return .NONE
+	case .OR: return .OR
+	case .XOR: return .XOR
+	case .AND: return .AND
+	case .SHIFT_LEFT, .SHIFT_RIGHT: return .SHIFT
+	case .PLUS, .MINUS: return .TERM
+	case .STAR, .SLASH, .PERCENT, .PERCENT_PERCENT: return .FACTOR
+	case: return .NONE
 	}
 }
 
@@ -336,7 +337,9 @@ _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> ^Expr {
 			return nil
 		}
 
-		left = _new_expr(Binary_Expr{left = left, op = op_tok.type, right = right})
+		left = _new_expr(
+			Binary_Expr{left = left, op = op_tok.type, right = right},
+		)
 	}
 
 	return left
@@ -350,9 +353,14 @@ parse_expression :: proc(p: ^Parser) -> ^Expr {
 	}
 
 	if p.current.type != .END {
-		_parser_error(p, p.current, "Expected end of expression")
+		if p.current.type == .LEFT_PAREN || p.current.type == .NUMBER {
+			_parser_error(p, p.current, "Expected operator before")
+		} else {
+			_parser_error(p, p.current, "Expected end of expression")
+		}
 		return nil
 	}
+
 	return expr
 }
 
@@ -380,6 +388,10 @@ _prefix :: proc(p: ^Parser, tok: Token) -> ^Expr {
 		}
 		return inner
 
+	case .END:
+		_parser_error(p, tok, "Expected operand after operator")
+		return nil
+
 	case:
 		_parser_error(p, tok, "Unexpected token in prefix position")
 		return nil
@@ -392,8 +404,7 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 	}
 
 	switch e in expr^ {
-	case Number_Expr:
-		return e, true
+	case Number_Expr: return e, true
 
 	case Unary_Expr:
 		right, ok := eval(e.right)
@@ -401,10 +412,8 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 			return 0, false
 		}
 		#partial switch e.op {
-		case .MINUS:
-			return -right, true
-		case .PLUS:
-			return right, true
+		case .MINUS: return -right, true
+		case .PLUS: return right, true
 		}
 
 	case Binary_Expr:
@@ -414,12 +423,12 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 			return 0, false
 		}
 		#partial switch e.op {
-		case .PLUS:
-			return left + right, true
-		case .MINUS:
-			return left - right, true
-		case .STAR:
-			return left * right, true
+		case .PLUS: return left + right, true
+		case .MINUS: return left - right, true
+		case .STAR: return left * right, true
+		case .AND: return f64(int(left) & int(right)), true
+		case .OR: return f64(int(left) | int(right)), true
+		case .XOR: return f64(int(left) ~ int(right)), true
 		case .SLASH:
 			if right == 0 {
 				return 0, false
@@ -435,12 +444,6 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 				return 0, false
 			}
 			return f64(int(left) %% int(right)), true
-		case .AND:
-			return f64(int(left) & int(right)), true
-		case .OR:
-			return f64(int(left) | int(right)), true
-		case .XOR:
-			return f64(int(left) ~ int(right)), true
 		case .SHIFT_LEFT:
 			s := uint(right)
 			if s >= 64 {
@@ -466,8 +469,7 @@ print_ast :: proc(expr: ^Expr) {
 	}
 
 	switch e in expr^ {
-	case Number_Expr:
-		fmt.printf("%v", e)
+	case Number_Expr: fmt.printf("%v", e)
 	case Unary_Expr:
 		fmt.printf("(%v ", e.op)
 		print_ast(e.right)
@@ -481,7 +483,13 @@ print_ast :: proc(expr: ^Expr) {
 	}
 }
 
-eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) #optional_ok {
+eval_expr :: proc(
+	source: string,
+	print_error := false,
+) -> (
+	val: f64,
+	ok: bool,
+) #optional_ok {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	parser := Parser{}
 	init_parser(&parser, source)
@@ -502,10 +510,4 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 	}
 
 	return eval(ast)
-}
-
-main :: proc() {
-	if val, ok := eval_expr("* 1 * 20", true); ok {
-		fmt.println(val)
-	}
 }
