@@ -541,9 +541,3 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 	if !ok && parser.had_error && print_error { fmt.println(parser.error) }
 	return val, ok
 }
-
-main :: proc() {
-	if val, ok := eval_expr("(4 << 2) + 20.5", true); ok {
-		fmt.println(val)
-	}
-}
