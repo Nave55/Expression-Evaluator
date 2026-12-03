@@ -59,13 +59,7 @@ _init_scanner :: proc(scanner: ^Scanner, source: string) {
 
 _format_error :: proc(scanner: Scanner, r: rune, msg: string) -> string {
 	pos := clamp(scanner.start, 0, max(0, len(scanner.source) - 1))
-	return fmt.tprintf(
-		"%s '%c':\n'%s'\n%s^",
-		msg,
-		r,
-		scanner.source,
-		strings.repeat(" ", pos + 1),
-	)
+	return fmt.tprintf("%s '%c':\n'%s'\n%s^", msg, r, scanner.source, strings.repeat(" ", pos + 1))
 }
 
 _is_digit :: proc(c: rune) -> bool {
@@ -169,33 +163,20 @@ _scan_token :: proc(scanner: ^Scanner) -> Token {
 	case '&': return _make_token(scanner, .AND)
 	case '|': return _make_token(scanner, .OR)
 	case '~': return _make_token(scanner, .XOR)
-	case '%':
-		return _make_token(
-				scanner,
-				_match(scanner, '%') ? .PERCENT_PERCENT : .PERCENT,
-			)
+	case '%': return _make_token(scanner, _match(scanner, '%') ? .PERCENT_PERCENT : .PERCENT)
 	case '<':
 		if _match(scanner, '<') {
 			return _make_token(scanner, .SHIFT_LEFT)
 		}
-		return _error_token(
-			scanner^,
-			_format_error(scanner^, r, "Unexpected token"),
-		)
+		return _error_token(scanner^, _format_error(scanner^, r, "Unexpected token"))
 	case '>':
 		if _match(scanner, '>') {
 			return _make_token(scanner, .SHIFT_RIGHT)
 		}
-		return _error_token(
-			scanner^,
-			_format_error(scanner^, r, "Unexpected token"),
-		)
+		return _error_token(scanner^, _format_error(scanner^, r, "Unexpected token"))
 	}
 
-	return _error_token(
-		scanner^,
-		_format_error(scanner^, r, "Unexpected token"),
-	)
+	return _error_token(scanner^, _format_error(scanner^, r, "Unexpected token"))
 }
 
 Precedence :: enum u8 {
@@ -339,9 +320,7 @@ _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> ^Expr {
 			return nil
 		}
 
-		left = _new_expr(
-			Binary_Expr{left = left, op = op_tok.type, right = right},
-		)
+		left = _new_expr(Binary_Expr{left = left, op = op_tok.type, right = right})
 	}
 
 	return left
@@ -485,13 +464,7 @@ print_ast :: proc(expr: ^Expr) {
 	}
 }
 
-eval_expr :: proc(
-	source: string,
-	print_error := false,
-) -> (
-	val: f64,
-	ok: bool,
-) #optional_ok {
+eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) #optional_ok {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	parser := Parser{}
 	init_parser(&parser, source)
