@@ -31,7 +31,7 @@ eval_expr("* 1 20", true)
 To print the Ast add the compiler flag `-define:PRINT_AST=true`
 
 ```odin	
-if val, ok := eval_expr("(2 + 2) / (4-2)"); ok {
+if val, ok := eval_expr("(2 + 2) / (4 - 2)"); ok {
 	fmt.println(val)
 }
 
