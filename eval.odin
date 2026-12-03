@@ -443,23 +443,31 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 	return 0, false
 }
 
-print_ast :: proc(expr: ^Expr) {
+print_ast :: proc(expr: ^Expr, indent := 0) {
+	pad :: proc(n: int) {
+		for _ in 0 ..< n {
+			fmt.print("  ")
+		}
+	}
+
 	if expr == nil {
+		pad(indent)
 		fmt.print("<nil>")
 		return
 	}
 
+	pad(indent)
 	switch e in expr^ {
-	case Number_Expr: fmt.printf("%v", e)
+	case Number_Expr: fmt.printf("(Number %v)", e)
 	case Unary_Expr:
-		fmt.printf("(%v ", e.op)
-		print_ast(e.right)
+		fmt.printf("(UnaryOp %v\n", e.op)
+		print_ast(e.right, indent + 1)
 		fmt.print(")")
 	case Binary_Expr:
-		fmt.print("(")
-		print_ast(e.left)
-		fmt.printf(" %v ", e.op)
-		print_ast(e.right)
+		fmt.printf("(BinaryOp %v\n", e.op)
+		print_ast(e.left, indent + 1)
+		fmt.print("\n")
+		print_ast(e.right, indent + 1)
 		fmt.print(")")
 	}
 }
@@ -479,7 +487,6 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 	}
 
 	when PRINT_AST {
-		fmt.print("AST: ")
 		print_ast(ast)
 		fmt.println()
 	}
