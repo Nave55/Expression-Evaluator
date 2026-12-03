@@ -1,0 +1,19 @@
+# Compiled binaries and build artifacts
+*.bin
+*.exe
+*.o
+*.a
+*.so
+*.dll
+*.dylib
+*.dSYM/
+ols.json
+
+# Common output folders (adjust to match your build script)
+bin/
+build/
+out/
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
