@@ -347,25 +347,6 @@ _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> ^Expr {
 	return left
 }
 
-parse_expression :: proc(p: ^Parser) -> ^Expr {
-	expr := _parse_precedence(p, .OR)
-
-	if p.had_error {
-		return nil
-	}
-
-	if p.current.type != .END {
-		if p.current.type == .LEFT_PAREN || p.current.type == .NUMBER {
-			_parser_error(p, p.current, "Expected operator before")
-		} else {
-			_parser_error(p, p.current, "Expected end of expression")
-		}
-		return nil
-	}
-
-	return expr
-}
-
 _prefix :: proc(p: ^Parser, tok: Token) -> ^Expr {
 	#partial switch tok.type {
 	case .NUMBER:
@@ -398,6 +379,25 @@ _prefix :: proc(p: ^Parser, tok: Token) -> ^Expr {
 		_parser_error(p, tok, "Unexpected token in prefix position")
 		return nil
 	}
+}
+
+parse_expression :: proc(p: ^Parser) -> ^Expr {
+	expr := _parse_precedence(p, .OR)
+
+	if p.had_error {
+		return nil
+	}
+
+	if p.current.type != .END {
+		if p.current.type == .LEFT_PAREN || p.current.type == .NUMBER {
+			_parser_error(p, p.current, "Expected operator before")
+		} else {
+			_parser_error(p, p.current, "Expected end of expression")
+		}
+		return nil
+	}
+
+	return expr
 }
 
 eval :: proc(expr: ^Expr) -> (f64, bool) {
