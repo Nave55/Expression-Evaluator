@@ -2,6 +2,7 @@ package eval
 
 import "base:runtime"
 import "core:fmt"
+import "core:math"
 import "core:strconv"
 
 PRINT_AST :: #config(PRINT_AST, false)
@@ -395,7 +396,36 @@ parse_expression :: proc(p: ^Parser) -> ^Expr {
 	return expr
 }
 
-eval :: proc(expr: ^Expr) -> (f64, bool) {
+_is_whole :: proc(x: f64) -> bool {
+	return math.trunc(x) == x
+}
+
+_skip_ws_pos :: proc(s: Scanner) -> int {
+	tmp := s
+	_skip_whitespace(&tmp)
+	return tmp.current
+}
+
+_eval_error :: proc(p: ^Parser, pos: int, val: f64, msg: string) {
+	if p.had_error {
+		return
+	}
+
+	s := p.scanner
+	s.start = pos
+
+	pad_buf: [256]byte
+	clamped := clamp(pos, 0, max(0, len(s.source) - 1))
+	pad_len := min(clamped + 1, len(pad_buf))
+	for i in 0 ..< pad_len {
+		pad_buf[i] = ' '
+	}
+
+	p.error = fmt.tprintf("%s '%v':\n'%s'\n%s^", msg, val, s.source, string(pad_buf[:pad_len]))
+	p.had_error = true
+}
+
+eval :: proc(p: ^Parser, expr: ^Expr, pos := 0) -> (f64, bool) {
 	if expr == nil {
 		return 0, false
 	}
@@ -404,7 +434,7 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 	case Number_Expr: return e, true
 
 	case Unary_Expr:
-		right, ok := eval(e.right)
+		right, ok := eval(p, e.right, pos + 1)
 		if !ok {
 			return 0, false
 		}
@@ -414,11 +444,18 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 		}
 
 	case Binary_Expr:
-		left, lok := eval(e.left)
-		right, rok := eval(e.right)
-		if !lok || !rok {
+		left, lok := eval(p, e.left, pos)
+		if !lok {
 			return 0, false
 		}
+
+		op_len := (e.op == .PERCENT_PERCENT || e.op == .SHIFT_LEFT || e.op == .SHIFT_RIGHT) ? 2 : 1
+		rpos := pos + 3 + op_len
+		right, rok := eval(p, e.right, rpos)
+		if !rok {
+			return 0, false
+		}
+
 		#partial switch e.op {
 		case .PLUS: return left + right, true
 		case .MINUS: return left - right, true
@@ -432,22 +469,56 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 			}
 			return left / right, true
 		case .PERCENT:
+			if !_is_whole(left) {
+				_eval_error(p, pos, left, "Cannot perform modulo on a fractional number")
+				return 0, false
+			}
+			if !_is_whole(right) {
+				_eval_error(p, rpos, right, "Cannot perform modulo on a fractional number")
+				return 0, false
+			}
 			if int(right) == 0 {
+				p.error = "Modulo by zero"
+				p.had_error = true
 				return 0, false
 			}
 			return f64(int(left) % int(right)), true
 		case .PERCENT_PERCENT:
+			if !_is_whole(left) {
+				_eval_error(p, pos, left, "Cannot perform modulo on a fractional number")
+				return 0, false
+			}
+			if !_is_whole(right) {
+				_eval_error(p, rpos, right, "Cannot perform modulo using a fractional number")
+				return 0, false
+			}
 			if int(right) == 0 {
 				return 0, false
 			}
 			return f64(int(left) %% int(right)), true
 		case .SHIFT_LEFT:
+			if !_is_whole(left) {
+				_eval_error(p, pos, left, "Cannot perform left shift on a fractional number")
+				return 0, false
+			}
+			if !_is_whole(right) {
+				_eval_error(p, rpos, right, "Cannot perform left shift using a fractional number")
+				return 0, false
+			}
 			s := uint(right)
 			if s >= 64 {
 				return 0, false
 			}
 			return f64(u64(left) << s), true
 		case .SHIFT_RIGHT:
+			if !_is_whole(left) {
+				_eval_error(p, pos, left, "Cannot perform right shift on a fractional number")
+				return 0, false
+			}
+			if !_is_whole(right) {
+				_eval_error(p, rpos, right, "Cannot perform right shift using a fractional number")
+				return 0, false
+			}
 			s := uint(right)
 			if s >= 64 {
 				return 0, false
@@ -459,35 +530,6 @@ eval :: proc(expr: ^Expr) -> (f64, bool) {
 	return 0, false
 }
 
-print_ast :: proc(expr: ^Expr, indent := 0) {
-	pad :: proc(n: int) {
-		for _ in 0 ..< n {
-			fmt.print("  ")
-		}
-	}
-
-	if expr == nil {
-		pad(indent)
-		fmt.print("<nil>")
-		return
-	}
-
-	pad(indent)
-	switch e in expr^ {
-	case Number_Expr: fmt.printf("(Number %v)", e)
-	case Unary_Expr:
-		fmt.printf("(UnaryOp %v\n", e.op)
-		print_ast(e.right, indent + 1)
-		fmt.print(")")
-	case Binary_Expr:
-		fmt.printf("(BinaryOp %v\n", e.op)
-		print_ast(e.left, indent + 1)
-		fmt.print("\n")
-		print_ast(e.right, indent + 1)
-		fmt.print(")")
-	}
-}
-
 eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) #optional_ok {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	parser := Parser{}
@@ -497,7 +539,7 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 
 	if parser.had_error {
 		if print_error {
-			fmt.eprintln(parser.error)
+			fmt.println(parser.error)
 		}
 		return 0, false
 	}
@@ -507,6 +549,10 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 		fmt.println()
 	}
 
-	return eval(ast)
-}
+	val, ok = eval(&parser, ast)
+	if !ok && parser.had_error && print_error {
+		fmt.println(parser.error)
+	}
 
+	return val, ok
+}
