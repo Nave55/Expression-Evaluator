@@ -48,4 +48,5 @@ TokenType :: enum u8 {
 	FRACTIONAL_NUMBER, // '4.0', '4.4', '2.2'
 	ERROR,
 	END,
+}
 ```
