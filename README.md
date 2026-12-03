@@ -13,21 +13,19 @@ if val, ok := eval_expr("(4 << 1) * 30"); ok {
 To print an error if there is one add a true argument
 ```odin 
 eval_expr("1 * 20 !", true)
+
+>> Unexpected token '!':
+   '20 * 30 !'
+            ^
 ``` 
-```
-Unexpected token '!':
-'20 * 30 !'
-         ^
-```
 
 ```odin 
 eval_expr("* 1 20", true)
+
+>> Unexpected token in prefix position '*':
+   '* 1 20'
+    ^
 ``` 
-```
-Unexpected token in prefix position '*':
-'* 1 20'
- ^
-```
 
 ### Print Ast
 To print the Ast add the compiler flag `-define:PRINT_AST=true`
