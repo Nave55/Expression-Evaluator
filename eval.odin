@@ -2,28 +2,28 @@ package eval
 
 import "base:runtime"
 import "core:fmt"
-import "core:math"
 import "core:strconv"
 
 PRINT_AST :: #config(PRINT_AST, false)
 
 // odinfmt: disable
 TokenType :: enum u8 {
-	PLUS,            // '+'
-	MINUS,           // '-'
-	SLASH,           // '/'
-	STAR,            // '*'
-	PERCENT,         // '%'
-	PERCENT_PERCENT, // '%%'
-	LEFT_PAREN,      // '('
-	RIGHT_PAREN,     // ')'
-	DOT,             // '.'
-	AND,             // '&'
-	OR,              // '|'
-	XOR,             // '~'
-	SHIFT_LEFT,      // '<<'
-	SHIFT_RIGHT,     // '>>'
-	NUMBER,          
+	PLUS,              // '+'
+	MINUS,             // '-'
+	SLASH,             // '/'
+	STAR,              // '*'
+	PERCENT,           // '%'
+	PERCENT_PERCENT,   // '%%'
+	LEFT_PAREN,        // '('
+	RIGHT_PAREN,       // ')'
+	DOT,               // '.'
+	AND,               // '&'
+	OR,                // '|'
+	XOR,               // '~'
+	SHIFT_LEFT,        // '<<'
+	SHIFT_RIGHT,       // '>>'
+	WHOLE_NUMBER,      // '42', '4.0'
+	FRACTIONAL_NUMBER, // '4.4', '2.2'
 	ERROR,
 	END,
 }
@@ -69,6 +69,24 @@ _format_error :: proc(scanner: Scanner, r: rune, msg: string) -> string {
 	return fmt.tprintf("%s '%c':\n'%s'\n%s^", msg, r, scanner.source, string(pad_buf[:pad_len]))
 }
 
+_format_token_error :: proc(scanner: Scanner, tok: Token, msg: string) -> string {
+	pos := clamp(tok.start, 0, max(0, len(scanner.source) - 1))
+
+	pad_buf: [256]byte
+	pad_len := min(pos + 1, len(pad_buf))
+	for i in 0 ..< pad_len {
+		pad_buf[i] = ' '
+	}
+
+	return fmt.tprintf(
+		"%s '%s':\n'%s'\n%s^",
+		msg,
+		tok.lexeme,
+		scanner.source,
+		string(pad_buf[:pad_len]),
+	)
+}
+
 _is_digit :: proc(c: rune) -> bool {
 	return c >= '0' && c <= '9'
 }
@@ -84,30 +102,18 @@ _advance :: proc(scanner: ^Scanner) -> rune {
 }
 
 _peek :: proc(scanner: Scanner) -> rune {
-	if _is_at_end(scanner) {
-		return -1
-	}
-
+	if _is_at_end(scanner) { return -1 }
 	return rune(scanner.source[scanner.current])
 }
 
 _peek_next :: proc(scanner: Scanner) -> rune {
-	if _is_at_end(scanner, 1) {
-		return -1
-	}
-
+	if _is_at_end(scanner, 1) { return -1 }
 	return rune(scanner.source[scanner.current + 1])
 }
 
-_match :: proc(scanner: ^Scanner, expected: rune) -> bool {
-	if _is_at_end(scanner^) {
-		return false
-	}
-
-	if rune(scanner.source[scanner.current]) != expected {
-		return false
-	}
-
+_match :: proc(scanner: ^Scanner, expected: rune) -> (ok: bool) {
+	(!_is_at_end(scanner^)) or_return
+	(rune(scanner.source[scanner.current]) == expected) or_return
 	scanner.current += 1
 	return true
 }
@@ -135,29 +141,26 @@ _number :: proc(scanner: ^Scanner) -> Token {
 		_advance(scanner)
 	}
 
+	is_fractional := false
 	if _peek(scanner^) == '.' && _is_digit(_peek_next(scanner^)) {
 		_advance(scanner)
 		for _is_digit(_peek(scanner^)) {
-			_advance(scanner)
+			if _advance(scanner) != '0' {
+				is_fractional = true
+			}
 		}
 	}
 
-	return _make_token(scanner, .NUMBER)
+	return _make_token(scanner, is_fractional ? .FRACTIONAL_NUMBER : .WHOLE_NUMBER)
 }
 
 _scan_token :: proc(scanner: ^Scanner) -> Token {
 	_skip_whitespace(scanner)
 	scanner.start = scanner.current
 
-	if _is_at_end(scanner^) {
-		return _make_token(scanner, .END)
-	}
-
+	if _is_at_end(scanner^) { return _make_token(scanner, .END) }
 	r := _advance(scanner)
-
-	if _is_digit(r) {
-		return _number(scanner)
-	}
+	if _is_digit(r) { return _number(scanner) }
 
 	switch r {
 	case '(': return _make_token(scanner, .LEFT_PAREN)
@@ -172,14 +175,10 @@ _scan_token :: proc(scanner: ^Scanner) -> Token {
 	case '~': return _make_token(scanner, .XOR)
 	case '%': return _make_token(scanner, _match(scanner, '%') ? .PERCENT_PERCENT : .PERCENT)
 	case '<':
-		if _match(scanner, '<') {
-			return _make_token(scanner, .SHIFT_LEFT)
-		}
+		if _match(scanner, '<') { return _make_token(scanner, .SHIFT_LEFT) }
 		return _error_token(scanner^, _format_error(scanner^, r, "Unexpected token"))
 	case '>':
-		if _match(scanner, '>') {
-			return _make_token(scanner, .SHIFT_RIGHT)
-		}
+		if _match(scanner, '>') { return _make_token(scanner, .SHIFT_RIGHT) }
 		return _error_token(scanner^, _format_error(scanner^, r, "Unexpected token"))
 	}
 
@@ -217,6 +216,11 @@ Binary_Expr :: struct {
 	right: ^Expr,
 }
 
+Parsed_Expr :: struct {
+	expr:          ^Expr,
+	tok:           Token,
+	is_fractional: bool,
+}
 
 Parser :: struct {
 	scanner:   Scanner,
@@ -247,9 +251,7 @@ _format_end_error :: proc(scanner: Scanner, msg: string) -> string {
 }
 
 _parser_error :: proc(p: ^Parser, tok: Token, msg: string) {
-	if p.had_error {
-		return
-	}
+	if p.had_error { return }
 
 	s := p.scanner
 
@@ -267,9 +269,7 @@ _parser_error :: proc(p: ^Parser, tok: Token, msg: string) {
 }
 
 _advance_parser :: proc(p: ^Parser) {
-	if p.had_error {
-		return
-	}
+	if p.had_error { return }
 
 	p.previous = p.current
 	p.current = _scan_token(&p.scanner)
@@ -280,9 +280,7 @@ _advance_parser :: proc(p: ^Parser) {
 }
 
 _consume :: proc(p: ^Parser, expected: TokenType, msg: string) -> bool {
-	if p.had_error {
-		return false
-	}
+	if p.had_error { return false }
 
 	if p.current.type == expected {
 		_advance_parser(p)
@@ -311,81 +309,129 @@ _infix_precedence :: proc(t: TokenType) -> Precedence {
 	}
 }
 
-_parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> ^Expr {
+_requires_whole :: proc(op: TokenType) -> bool {
+	#partial switch op {
+	case .OR, .XOR, .AND, .SHIFT_LEFT, .SHIFT_RIGHT, .PERCENT, .PERCENT_PERCENT: return true
+	}
+	return false
+}
+
+_left_error_msg :: proc(op: TokenType) -> string {
+	#partial switch op {
+	case .OR: return "Cannot perform bitwise OR on a fractional number"
+	case .XOR: return "Cannot perform bitwise XOR on a fractional number"
+	case .AND: return "Cannot perform bitwise AND on a fractional number"
+	case .SHIFT_LEFT: return "Cannot perform left shift on a fractional number"
+	case .SHIFT_RIGHT: return "Cannot perform right shift on a fractional number"
+	case .PERCENT, .PERCENT_PERCENT: return "Cannot perform modulo on a fractional number"
+	}
+	return "Invalid fractional operand"
+}
+
+_right_error_msg :: proc(op: TokenType) -> string {
+	#partial switch op {
+	case .OR: return "Cannot perform bitwise OR using a fractional number"
+	case .XOR: return "Cannot perform bitwise XOR using a fractional number"
+	case .AND: return "Cannot perform bitwise AND using a fractional number"
+	case .SHIFT_LEFT: return "Cannot perform left shift using a fractional number"
+	case .SHIFT_RIGHT: return "Cannot perform right shift using a fractional number"
+	case .PERCENT: return "Cannot perform modulo on a fractional number"
+	case .PERCENT_PERCENT: return "Cannot perform modulo using a fractional number"
+	}
+	return "Invalid fractional operand"
+}
+
+_parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> Parsed_Expr {
 	prefix_tok := p.current
 	_advance_parser(p)
 
 	left := _prefix(p, prefix_tok)
-
-	if left == nil {
-		return nil
-	}
+	if left.expr == nil { return {} }
 
 	for {
 		prec := _infix_precedence(p.current.type)
-		if prec == .NONE || prec < min_prec {
-			break
-		}
+		(prec != .NONE && prec >= min_prec) or_break
 
 		op_tok := p.current
 		_advance_parser(p)
 
-		next_min := Precedence(u8(prec) + 1)
-		right := _parse_precedence(p, next_min)
-
-		if p.had_error {
-			return nil
+		if _requires_whole(op_tok.type) && left.is_fractional {
+			p.error = _format_token_error(p.scanner, left.tok, _left_error_msg(op_tok.type))
+			p.had_error = true
+			return {}
 		}
 
-		left = _new_expr(Binary_Expr{left = left, op = op_tok.type, right = right})
+		next_min := Precedence(u8(prec) + 1)
+		right := _parse_precedence(p, next_min)
+		if p.had_error {
+			return {}
+		}
+
+		if _requires_whole(op_tok.type) && right.is_fractional {
+			p.error = _format_token_error(p.scanner, right.tok, _right_error_msg(op_tok.type))
+			p.had_error = true
+			return {}
+		}
+
+		is_frac := left.is_fractional || right.is_fractional || op_tok.type == .SLASH
+		left = Parsed_Expr {
+			expr          = _new_expr(
+				Binary_Expr{left = left.expr, op = op_tok.type, right = right.expr},
+			),
+			tok           = is_frac && right.is_fractional ? right.tok : left.tok,
+			is_fractional = is_frac,
+		}
 	}
 
 	return left
 }
 
-_prefix :: proc(p: ^Parser, tok: Token) -> ^Expr {
+_prefix :: proc(p: ^Parser, tok: Token) -> Parsed_Expr {
 	#partial switch tok.type {
-	case .NUMBER:
+	case .WHOLE_NUMBER, .FRACTIONAL_NUMBER:
 		val, ok := strconv.parse_f64(tok.lexeme)
 		if !ok {
 			_parser_error(p, tok, "Invalid number")
-			return nil
+			return {}
 		}
-		return _new_expr(val)
+		return Parsed_Expr {
+			expr = _new_expr(val),
+			tok = tok,
+			is_fractional = tok.type == .FRACTIONAL_NUMBER,
+		}
 
 	case .MINUS, .PLUS:
 		right := _parse_precedence(p, .UNARY)
-		if p.had_error {
-			return nil
+		if p.had_error { return {} }
+		return Parsed_Expr {
+			expr = _new_expr(Unary_Expr{op = tok.type, right = right.expr}),
+			tok = tok,
+			is_fractional = right.is_fractional,
 		}
-		return _new_expr(Unary_Expr{op = tok.type, right = right})
 
 	case .LEFT_PAREN:
 		inner := _parse_precedence(p, .OR)
-		if !_consume(p, .RIGHT_PAREN, "Expected ')' after expression") {
-			return nil
-		}
+		if !_consume(p, .RIGHT_PAREN, "Expected ')' after expression") { return {} }
 		return inner
 
 	case .END:
 		_parser_error(p, tok, "Expected operand after operator")
-		return nil
+		return {}
 
 	case:
 		_parser_error(p, tok, "Unexpected token in prefix position")
-		return nil
+		return {}
 	}
 }
 
 parse_expression :: proc(p: ^Parser) -> ^Expr {
-	expr := _parse_precedence(p, .OR)
-
-	if p.had_error {
-		return nil
-	}
+	parsed := _parse_precedence(p, .OR)
+	if p.had_error { return nil }
 
 	if p.current.type != .END {
-		if p.current.type == .LEFT_PAREN || p.current.type == .NUMBER {
+		if p.current.type == .LEFT_PAREN ||
+		   p.current.type == .WHOLE_NUMBER ||
+		   p.current.type == .FRACTIONAL_NUMBER {
 			_parser_error(p, p.current, "Expected operator before")
 		} else {
 			_parser_error(p, p.current, "Expected end of expression")
@@ -393,39 +439,10 @@ parse_expression :: proc(p: ^Parser) -> ^Expr {
 		return nil
 	}
 
-	return expr
+	return parsed.expr
 }
 
-_is_whole :: proc(x: f64) -> bool {
-	return math.trunc(x) == x
-}
-
-_skip_ws_pos :: proc(s: Scanner) -> int {
-	tmp := s
-	_skip_whitespace(&tmp)
-	return tmp.current
-}
-
-_eval_error :: proc(p: ^Parser, pos: int, val: f64, msg: string) {
-	if p.had_error {
-		return
-	}
-
-	s := p.scanner
-	s.start = pos
-
-	pad_buf: [256]byte
-	clamped := clamp(pos, 0, max(0, len(s.source) - 1))
-	pad_len := min(clamped + 1, len(pad_buf))
-	for i in 0 ..< pad_len {
-		pad_buf[i] = ' '
-	}
-
-	p.error = fmt.tprintf("%s '%v':\n'%s'\n%s^", msg, val, s.source, string(pad_buf[:pad_len]))
-	p.had_error = true
-}
-
-eval :: proc(p: ^Parser, expr: ^Expr, pos := 0) -> (f64, bool) {
+eval :: proc(expr: ^Expr) -> (num: f64, ok: bool) {
 	if expr == nil {
 		return 0, false
 	}
@@ -434,118 +451,73 @@ eval :: proc(p: ^Parser, expr: ^Expr, pos := 0) -> (f64, bool) {
 	case Number_Expr: return e, true
 
 	case Unary_Expr:
-		right, ok := eval(p, e.right, pos + 1)
-		if !ok {
-			return 0, false
-		}
+		right := eval(e.right) or_return
 		#partial switch e.op {
 		case .MINUS: return -right, true
 		case .PLUS: return right, true
 		}
 
 	case Binary_Expr:
-		left, lok := eval(p, e.left, pos)
-		if !lok {
-			return 0, false
-		}
-
-		op_len := (e.op == .PERCENT_PERCENT || e.op == .SHIFT_LEFT || e.op == .SHIFT_RIGHT) ? 2 : 1
-		rpos := pos + 3 + op_len
-		right, rok := eval(p, e.right, rpos)
-		if !rok {
-			return 0, false
-		}
+		left := eval(e.left) or_return
+		right := eval(e.right) or_return
 
 		#partial switch e.op {
 		case .PLUS: return left + right, true
 		case .MINUS: return left - right, true
 		case .STAR: return left * right, true
 		case .AND: return f64(int(left) & int(right)), true
-		case .OR:
-			if !_is_whole(left) {
-				_eval_error(p, pos, left, "Cannot perform bitwise OR on a fractional number")
-				return 0, false
-			}
-			if !_is_whole(right) {
-				_eval_error(p, rpos, right, "Cannot perform bitwise OR using a fractional number")
-				return 0, false
-			}
-			return f64(int(left) | int(right)), true
-		case .XOR:
-			if !_is_whole(left) {
-				_eval_error(p, pos, left, "Cannot perform bitwise XOR on a fractional number")
-				return 0, false
-			}
-			if !_is_whole(right) {
-				_eval_error(p, rpos, right, "Cannot perform bitwise XOR using a fractional number")
-				return 0, false
-			}
-			return f64(int(left) ~ int(right)), true
+		case .OR: return f64(int(left) | int(right)), true
+		case .XOR: return f64(int(left) ~ int(right)), true
 		case .SLASH:
-			if right == 0 {
-				return 0, false
-			}
+			(right != 0) or_return
 			return left / right, true
 		case .PERCENT:
-			if !_is_whole(left) {
-				_eval_error(p, pos, left, "Cannot perform modulo on a fractional number")
-				return 0, false
-			}
-			if !_is_whole(right) {
-				_eval_error(p, rpos, right, "Cannot perform modulo on a fractional number")
-				return 0, false
-			}
-			if int(right) == 0 {
-				p.error = "Modulo by zero"
-				p.had_error = true
-				return 0, false
-			}
+			(int(right) != 0) or_return
 			return f64(int(left) % int(right)), true
 		case .PERCENT_PERCENT:
-			if !_is_whole(left) {
-				_eval_error(p, pos, left, "Cannot perform modulo on a fractional number")
-				return 0, false
-			}
-			if !_is_whole(right) {
-				_eval_error(p, rpos, right, "Cannot perform modulo using a fractional number")
-				return 0, false
-			}
-			if int(right) == 0 {
-				return 0, false
-			}
+			(int(right) != 0) or_return
 			return f64(int(left) %% int(right)), true
 		case .SHIFT_LEFT:
-			if !_is_whole(left) {
-				_eval_error(p, pos, left, "Cannot perform left shift on a fractional number")
-				return 0, false
-			}
-			if !_is_whole(right) {
-				_eval_error(p, rpos, right, "Cannot perform left shift using a fractional number")
-				return 0, false
-			}
 			s := uint(right)
-			if s >= 64 {
-				return 0, false
-			}
+			(s < 64) or_return
 			return f64(u64(left) << s), true
 		case .SHIFT_RIGHT:
-			if !_is_whole(left) {
-				_eval_error(p, pos, left, "Cannot perform right shift on a fractional number")
-				return 0, false
-			}
-			if !_is_whole(right) {
-				_eval_error(p, rpos, right, "Cannot perform right shift using a fractional number")
-				return 0, false
-			}
 			s := uint(right)
-			if s >= 64 {
-				return 0, false
-			}
+			(s < 64) or_return
 			return f64(u64(left) >> s), true
 		}
 	}
 
 	return 0, false
+}
+
+print_ast :: proc(expr: ^Expr, indent := 0) {
+	pad :: proc(n: int) {
+		for _ in 0 ..< n {
+			fmt.print("  ")
+		}
+	}
+
+	if expr == nil {
+		pad(indent)
+		fmt.print("<nil>")
+		return
+	}
+
+	pad(indent)
+	switch e in expr^ {
+	case Number_Expr: fmt.printf("(Number %v)", e)
+	case Unary_Expr:
+		fmt.printf("(UnaryOp %v\n", e.op)
+		print_ast(e.right, indent + 1)
+		fmt.print(")")
+	case Binary_Expr:
+		fmt.printf("(BinaryOp %v\n", e.op)
+		print_ast(e.left, indent + 1)
+		fmt.print("\n")
+		print_ast(e.right, indent + 1)
+		fmt.print(")")
+	}
 }
 
 eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) #optional_ok {
@@ -556,9 +528,7 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 	ast := parse_expression(&parser)
 
 	if parser.had_error {
-		if print_error {
-			fmt.println(parser.error)
-		}
+		if print_error { fmt.println(parser.error) }
 		return 0, false
 	}
 
@@ -567,10 +537,13 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 		fmt.println()
 	}
 
-	val, ok = eval(&parser, ast)
-	if !ok && parser.had_error && print_error {
-		fmt.println(parser.error)
-	}
-
+	val, ok = eval(ast)
+	if !ok && parser.had_error && print_error { fmt.println(parser.error) }
 	return val, ok
+}
+
+main :: proc() {
+	if val, ok := eval_expr("(4 << 2) + 20.5", true); ok {
+		fmt.println(val)
+	}
 }
