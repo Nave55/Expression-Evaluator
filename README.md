@@ -51,21 +51,22 @@ if val, ok := eval_expr("(2 + 2) / (-4 + 6)"); ok {
 ### Valid Tokens
 ```odin
 TokenType :: enum u8 {
-	PLUS,            // '+'
-	MINUS,           // '-'
-	SLASH,           // '/'
-	STAR,            // '*'
-	PERCENT,         // '%'
-	PERCENT_PERCENT, // '%%'
-	LEFT_PAREN,      // '('
-	RIGHT_PAREN,     // ')'
-	DOT,             // '.'
-	AND,             // '&'
-	OR,              // '|'
-	XOR,             // '~'
-	SHIFT_LEFT,      // '<<'
-	SHIFT_RIGHT,     // '>>'
-	NUMBER,          
+	PLUS,              // '+'
+	MINUS,             // '-'
+	SLASH,             // '/'
+	STAR,              // '*'
+	PERCENT,           // '%'
+	PERCENT_PERCENT,   // '%%'
+	LEFT_PAREN,        // '('
+	RIGHT_PAREN,       // ')'
+	DOT,               // '.'
+	AND,               // '&'
+	OR,                // '|'
+	XOR,               // '~'
+	SHIFT_LEFT,        // '<<'
+	SHIFT_RIGHT,       // '>>'
+	WHOLE_NUMBER,      // '42', '4.0'
+	FRACTIONAL_NUMBER, // '4.4', '2.2'
 	ERROR,
 	END,
 }
