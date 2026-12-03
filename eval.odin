@@ -510,8 +510,3 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 	return eval(ast)
 }
 
-main :: proc() {
-	if val, ok := eval_expr("(2 + 2) / (-4 + 6)", true); ok {
-		fmt.println(val)
-	}
-}
