@@ -8,6 +8,8 @@
 *.dylib
 *.dSYM/
 ols.json
+prac.odin
+run.ps1
 
 # Common output folders (adjust to match your build script)
 bin/

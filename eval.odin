@@ -1,10 +1,7 @@
 package eval
 
-import "base:runtime"
 import "core:fmt"
 import "core:strconv"
-
-PRINT_AST :: #config(PRINT_AST, false)
 
 // odinfmt: disable
 TokenType :: enum u8 {
@@ -197,29 +194,11 @@ Precedence :: enum u8 {
 	PRIMARY,
 }
 
-Expr :: union {
-	Number_Expr,
-	Unary_Expr,
-	Binary_Expr,
-}
-
-Number_Expr :: f64
-
-Unary_Expr :: struct {
-	op:    TokenType,
-	right: ^Expr,
-}
-
-Binary_Expr :: struct {
-	left:  ^Expr,
-	op:    TokenType,
-	right: ^Expr,
-}
-
 Parsed_Expr :: struct {
-	expr:          ^Expr,
 	tok:           Token,
+	val:           f64,
 	is_fractional: bool,
+	is_negative:   bool,
 }
 
 Parser :: struct {
@@ -291,12 +270,6 @@ _consume :: proc(p: ^Parser, expected: TokenType, msg: string) -> bool {
 	return false
 }
 
-_new_expr :: proc(e: Expr) -> ^Expr {
-	ptr := new(Expr, context.temp_allocator)
-	ptr^ = e
-	return ptr
-}
-
 _infix_precedence :: proc(t: TokenType) -> Precedence {
 	#partial switch t {
 	case .OR: return .OR
@@ -341,12 +314,63 @@ _right_error_msg :: proc(op: TokenType) -> string {
 	return "Invalid fractional operand"
 }
 
+_shift_neg_error_msg :: proc(op: TokenType) -> string {
+	if op == .SHIFT_LEFT {
+		return "Cannot perform left shift using a negative number"
+	}
+	return "Cannot perform right shift using a negative number"
+}
+
+_eval_binary :: proc(op: TokenType, left: f64, right: f64) -> f64 {
+	#partial switch op {
+	case .PLUS: return left + right
+	case .MINUS: return left - right
+	case .STAR: return left * right
+	case .SLASH: return left / right
+	case .AND: return f64(int(left) & int(right))
+	case .OR: return f64(int(left) | int(right))
+	case .XOR: return f64(int(left) ~ int(right))
+	case .PERCENT: return f64(int(left) % int(right))
+	case .PERCENT_PERCENT: return f64(int(left) %% int(right))
+	case .SHIFT_LEFT: return f64(u64(left) << uint(right))
+	case .SHIFT_RIGHT: return f64(u64(left) >> uint(right))
+	}
+	return 0
+}
+
+// odinfmt: disable
+_check_binary_op :: proc(p: ^Parser, op: TokenType, right: Parsed_Expr) -> bool {
+	#partial switch op {
+	case .SLASH:
+		if right.val == 0 {
+			p.error = _format_token_error(p.scanner, right.tok, "Division by zero")
+			p.had_error = true
+			return false
+		}
+	case .PERCENT, .PERCENT_PERCENT:
+		if int(right.val) == 0 {
+			p.error = _format_token_error(p.scanner, right.tok, "Modulo by zero")
+			p.had_error = true
+			return false
+		}
+	case .SHIFT_LEFT, .SHIFT_RIGHT:
+		if right.val < 0 || right.val >= 64 {
+			p.error = _format_token_error( p.scanner, right.tok, "Shift count must be between 0 and 63")
+			p.had_error = true
+			return false
+		}
+	}
+
+	return true
+}
+// odinfmt: enable
+
 _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> Parsed_Expr {
 	prefix_tok := p.current
 	_advance_parser(p)
 
 	left := _prefix(p, prefix_tok)
-	if left.expr == nil { return {} }
+	if p.had_error { return {} }
 
 	for {
 		prec := _infix_precedence(p.current.type)
@@ -363,9 +387,7 @@ _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> Parsed_Expr {
 
 		next_min := Precedence(u8(prec) + 1)
 		right := _parse_precedence(p, next_min)
-		if p.had_error {
-			return {}
-		}
+		if p.had_error { return {} }
 
 		if _requires_whole(op_tok.type) && right.is_fractional {
 			p.error = _format_token_error(p.scanner, right.tok, _right_error_msg(op_tok.type))
@@ -373,13 +395,22 @@ _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> Parsed_Expr {
 			return {}
 		}
 
+		if (op_tok.type == .SHIFT_LEFT || op_tok.type == .SHIFT_RIGHT) && right.is_negative {
+			p.error = _format_token_error(p.scanner, right.tok, _shift_neg_error_msg(op_tok.type))
+			p.had_error = true
+			return {}
+		}
+
+		if !_check_binary_op(p, op_tok.type, right) { return {} }
+
+		val := _eval_binary(op_tok.type, left.val, right.val)
 		is_frac := left.is_fractional || right.is_fractional || op_tok.type == .SLASH
+
 		left = Parsed_Expr {
-			expr          = _new_expr(
-				Binary_Expr{left = left.expr, op = op_tok.type, right = right.expr},
-			),
 			tok           = is_frac && right.is_fractional ? right.tok : left.tok,
+			val           = val,
 			is_fractional = is_frac,
+			is_negative   = val < 0,
 		}
 	}
 
@@ -395,149 +426,72 @@ _prefix :: proc(p: ^Parser, tok: Token) -> Parsed_Expr {
 			return {}
 		}
 		return Parsed_Expr {
-			expr = _new_expr(val),
 			tok = tok,
+			val = val,
 			is_fractional = tok.type == .FRACTIONAL_NUMBER,
+			is_negative = false,
 		}
-
 	case .MINUS, .PLUS:
 		right := _parse_precedence(p, .UNARY)
 		if p.had_error { return {} }
-		return Parsed_Expr {
-			expr = _new_expr(Unary_Expr{op = tok.type, right = right.expr}),
-			tok = tok,
-			is_fractional = right.is_fractional,
+
+		is_neg := tok.type == .MINUS ? !right.is_negative : right.is_negative
+
+		span_tok := tok
+		if tok.type == .MINUS && right.tok.start > tok.start {
+			end_idx := clamp(right.tok.start + len(right.tok.lexeme), 0, len(p.scanner.source))
+			span_tok = Token {
+				type   = tok.type,
+				lexeme = p.scanner.source[tok.start:end_idx],
+				start  = tok.start,
+			}
 		}
 
+		val := tok.type == .MINUS ? -right.val : right.val
+
+		return Parsed_Expr {
+			tok = span_tok,
+			val = val,
+			is_fractional = right.is_fractional,
+			is_negative = is_neg,
+		}
 	case .LEFT_PAREN:
 		inner := _parse_precedence(p, .OR)
 		if !_consume(p, .RIGHT_PAREN, "Expected ')' after expression") { return {} }
 		return inner
-
 	case .END:
 		_parser_error(p, tok, "Expected operand after operator")
 		return {}
-
 	case:
 		_parser_error(p, tok, "Unexpected token in prefix position")
 		return {}
 	}
 }
 
-parse_expression :: proc(p: ^Parser) -> ^Expr {
+parse_expression :: proc(p: ^Parser) -> (val: f64, ok: bool) {
 	parsed := _parse_precedence(p, .OR)
-	if p.had_error { return nil }
+	if p.had_error { return 0, false }
 
 	if p.current.type != .END {
-		if p.current.type == .LEFT_PAREN ||
+		if p.current.type == .RIGHT_PAREN {
+			_parser_error(p, p.current, "Unmatched closing parenthesis")
+		} else if p.current.type == .LEFT_PAREN ||
 		   p.current.type == .WHOLE_NUMBER ||
 		   p.current.type == .FRACTIONAL_NUMBER {
 			_parser_error(p, p.current, "Expected operator before")
 		} else {
 			_parser_error(p, p.current, "Expected end of expression")
 		}
-		return nil
-	}
-
-	return parsed.expr
-}
-
-eval :: proc(expr: ^Expr) -> (num: f64, ok: bool) {
-	if expr == nil {
 		return 0, false
 	}
 
-	switch e in expr^ {
-	case Number_Expr: return e, true
-
-	case Unary_Expr:
-		right := eval(e.right) or_return
-		#partial switch e.op {
-		case .MINUS: return -right, true
-		case .PLUS: return right, true
-		}
-
-	case Binary_Expr:
-		left := eval(e.left) or_return
-		right := eval(e.right) or_return
-
-		#partial switch e.op {
-		case .PLUS: return left + right, true
-		case .MINUS: return left - right, true
-		case .STAR: return left * right, true
-		case .AND: return f64(int(left) & int(right)), true
-		case .OR: return f64(int(left) | int(right)), true
-		case .XOR: return f64(int(left) ~ int(right)), true
-		case .SLASH:
-			(right != 0) or_return
-			return left / right, true
-		case .PERCENT:
-			(int(right) != 0) or_return
-			return f64(int(left) % int(right)), true
-		case .PERCENT_PERCENT:
-			(int(right) != 0) or_return
-			return f64(int(left) %% int(right)), true
-		case .SHIFT_LEFT:
-			s := uint(right)
-			(s < 64) or_return
-			return f64(u64(left) << s), true
-		case .SHIFT_RIGHT:
-			s := uint(right)
-			(s < 64) or_return
-			return f64(u64(left) >> s), true
-		}
-	}
-
-	return 0, false
+	return parsed.val, true
 }
-
-print_ast :: proc(expr: ^Expr, indent := 0) {
-	pad :: proc(n: int) {
-		for _ in 0 ..< n {
-			fmt.print("  ")
-		}
-	}
-
-	if expr == nil {
-		pad(indent)
-		fmt.print("<nil>")
-		return
-	}
-
-	pad(indent)
-	switch e in expr^ {
-	case Number_Expr: fmt.printf("(Number %v)", e)
-	case Unary_Expr:
-		fmt.printf("(UnaryOp %v\n", e.op)
-		print_ast(e.right, indent + 1)
-		fmt.print(")")
-	case Binary_Expr:
-		fmt.printf("(BinaryOp %v\n", e.op)
-		print_ast(e.left, indent + 1)
-		fmt.print("\n")
-		print_ast(e.right, indent + 1)
-		fmt.print(")")
-	}
-}
-
-eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) #optional_ok {
-	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+eval_expr :: proc(source: string, print_error := false) -> (f64, bool) #optional_ok {
 	parser := Parser{}
 	init_parser(&parser, source)
 
-	ast := parse_expression(&parser)
-
-	if parser.had_error {
-		if print_error { fmt.println(parser.error) }
-		return 0, false
-	}
-
-	when PRINT_AST {
-		print_ast(ast)
-		fmt.println()
-	}
-
-	val, ok = eval(ast)
-	if !ok && parser.had_error && print_error { fmt.println(parser.error) }
+	val, ok := parse_expression(&parser)
+	if !ok && print_error { fmt.println(parser.error) }
 	return val, ok
 }
