@@ -1,4 +1,4 @@
-package main
+package eval
 
 import "base:runtime"
 import "core:fmt"
