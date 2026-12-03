@@ -3,7 +3,6 @@ package main
 import "base:runtime"
 import "core:fmt"
 import "core:strconv"
-import "core:strings"
 
 PRINT_AST :: #config(PRINT_AST, false)
 
@@ -59,7 +58,14 @@ _init_scanner :: proc(scanner: ^Scanner, source: string) {
 
 _format_error :: proc(scanner: Scanner, r: rune, msg: string) -> string {
 	pos := clamp(scanner.start, 0, max(0, len(scanner.source) - 1))
-	return fmt.tprintf("%s '%c':\n'%s'\n%s^", msg, r, scanner.source, strings.repeat(" ", pos + 1))
+
+	pad_buf: [256]byte
+	pad_len := min(pos + 1, len(pad_buf))
+	for i in 0 ..< pad_len {
+		pad_buf[i] = ' '
+	}
+
+	return fmt.tprintf("%s '%c':\n'%s'\n%s^", msg, r, scanner.source, string(pad_buf[:pad_len]))
 }
 
 _is_digit :: proc(c: rune) -> bool {
@@ -224,24 +230,34 @@ init_parser :: proc(p: ^Parser, source: string) {
 	_advance_parser(p)
 }
 
+_format_end_error :: proc(scanner: Scanner, msg: string) -> string {
+	pad_buf: [256]byte
+	pad_len := min(len(scanner.source) + 1, len(pad_buf))
+	for i in 0 ..< pad_len {
+		pad_buf[i] = ' '
+	}
+
+	return fmt.tprintf(
+		"%s at end of input:\n'%s'\n%s^",
+		msg,
+		scanner.source,
+		string(pad_buf[:pad_len]),
+	)
+}
+
 _parser_error :: proc(p: ^Parser, tok: Token, msg: string) {
 	if p.had_error {
 		return
 	}
 
-	if tok.type == .END || tok.start >= len(p.scanner.source) {
-		pos := len(p.scanner.source)
-		p.error = fmt.tprintf(
-			"%s at end of input:\n'%s'\n%s^",
-			msg,
-			p.scanner.source,
-			strings.repeat(" ", pos + 1),
-		)
+	s := p.scanner
+
+	if tok.type == .END || tok.start >= len(s.source) {
+		p.error = _format_end_error(s, msg)
 		p.had_error = true
 		return
 	}
 
-	s := p.scanner
 	s.start = tok.start
 	r := rune(s.source[tok.start])
 
@@ -492,4 +508,10 @@ eval_expr :: proc(source: string, print_error := false) -> (val: f64, ok: bool) 
 	}
 
 	return eval(ast)
+}
+
+main :: proc() {
+	if val, ok := eval_expr("(2 + 2) / (-4 + 6)", true); ok {
+		fmt.println(val)
+	}
 }
