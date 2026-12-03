@@ -1,0 +1,8 @@
+{
+	"character_width": 100,
+	"preserve_struct_blank_lines": true,
+	"tabs": true,
+	"tabs_width": 4,
+    "inline_single_stmt_case": true
+    
+}
