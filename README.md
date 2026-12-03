@@ -31,12 +31,20 @@ eval_expr("* 1 20", true)
 To print the Ast add the compiler flag `-define:PRINT_AST=true`
 
 ```odin	
-if val, ok := eval_expr("(2 + 2) / (4 - 2)"); ok {
+if val, ok := eval_expr("(2 + 2) / (-4 + 6)"); ok {
 	fmt.println(val)
 }
 
->> AST: ((2 PLUS 2) SLASH (4 MINUS 2))
-   2
+(BinaryOp SLASH
+  (BinaryOp PLUS
+    (Number 2)
+    (Number 2))
+  (BinaryOp PLUS
+    (UnaryOp MINUS
+      (Number 4))
+    (Number 6)))
+
+>> 2
 ```
 
 
