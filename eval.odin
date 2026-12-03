@@ -7,25 +7,27 @@ import "core:strings"
 
 PRINT_AST :: #config(PRINT_AST, false)
 
+// odinfmt: disable
 TokenType :: enum u8 {
-	PLUS,
-	MINUS,
-	SLASH,
-	STAR,
-	PERCENT,
-	PERCENT_PERCENT,
-	LEFT_PAREN,
-	RIGHT_PAREN,
-	DOT,
-	AND,
-	OR,
-	XOR,
-	SHIFT_LEFT,
-	SHIFT_RIGHT,
-	NUMBER,
+	PLUS,            // '+'
+	MINUS,           // '-'
+	SLASH,           // '/'
+	STAR,            // '*'
+	PERCENT,         // '%'
+	PERCENT_PERCENT, // '%%'
+	LEFT_PAREN,      // '('
+	RIGHT_PAREN,     // ')'
+	DOT,             // '.'
+	AND,             // '&'
+	OR,              // '|'
+	XOR,             // '~'
+	SHIFT_LEFT,      // '<<'
+	SHIFT_RIGHT,     // '>>'
+	NUMBER,          
 	ERROR,
 	END,
 }
+// odinfmt: enable
 
 Token :: struct {
 	type:   TokenType,
@@ -510,4 +512,10 @@ eval_expr :: proc(
 	}
 
 	return eval(ast)
+}
+
+main :: proc() {
+	if val, ok := eval_expr("(4 << 1) * 30"); ok {
+		fmt.println(val)
+	}
 }
