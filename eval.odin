@@ -461,8 +461,26 @@ eval :: proc(p: ^Parser, expr: ^Expr, pos := 0) -> (f64, bool) {
 		case .MINUS: return left - right, true
 		case .STAR: return left * right, true
 		case .AND: return f64(int(left) & int(right)), true
-		case .OR: return f64(int(left) | int(right)), true
-		case .XOR: return f64(int(left) ~ int(right)), true
+		case .OR:
+			if !_is_whole(left) {
+				_eval_error(p, pos, left, "Cannot perform bitwise OR on a fractional number")
+				return 0, false
+			}
+			if !_is_whole(right) {
+				_eval_error(p, rpos, right, "Cannot perform bitwise OR using a fractional number")
+				return 0, false
+			}
+			return f64(int(left) | int(right)), true
+		case .XOR:
+			if !_is_whole(left) {
+				_eval_error(p, pos, left, "Cannot perform bitwise XOR on a fractional number")
+				return 0, false
+			}
+			if !_is_whole(right) {
+				_eval_error(p, rpos, right, "Cannot perform bitwise XOR using a fractional number")
+				return 0, false
+			}
+			return f64(int(left) ~ int(right)), true
 		case .SLASH:
 			if right == 0 {
 				return 0, false
