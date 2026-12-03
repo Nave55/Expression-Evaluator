@@ -3,9 +3,11 @@ Parses a string representing an Odin expression and evaluates it to a f64.
 
 ### Example
 ```odin
-	if val, ok := eval_expr("(4 << 1) * 30"); ok {
-		fmt.println(val)
-	}
+if val, ok := eval_expr("(4 << 1) * 30"); ok {
+	fmt.println(val)
+}
+
+>> 240
 ```
 
 To print an error if there is one add a true argument
@@ -13,9 +15,9 @@ To print an error if there is one add a true argument
 eval_expr("1 * 20 !", true)
 ``` 
 ```
-Scanner Error - Unexpected rune '!':
-'1 * 20 !'
-        ^
+Unexpected token '!':
+'20 * 30 !'
+         ^
 ```
 
 ```odin 
@@ -29,3 +31,26 @@ Unexpected token in prefix position '*':
 
 ### Print Ast
 To print the Ast add the compiler flag `-define:PRINT_AST=true`
+
+### Valid Tokens
+```odin
+TokenType :: enum u8 {
+	PLUS,            // '+'
+	MINUS,           // '-'
+	SLASH,           // '/'
+	STAR,            // '*'
+	PERCENT,         // '%'
+	PERCENT_PERCENT, // '%%'
+	LEFT_PAREN,      // '('
+	RIGHT_PAREN,     // ')'
+	DOT,             // '.'
+	AND,             // '&'
+	OR,              // '|'
+	XOR,             // '~'
+	SHIFT_LEFT,      // '<<'
+	SHIFT_RIGHT,     // '>>'
+	NUMBER,          
+	ERROR,
+	END,
+}
+```
