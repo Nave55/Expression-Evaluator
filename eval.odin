@@ -513,9 +513,3 @@ eval_expr :: proc(
 
 	return eval(ast)
 }
-
-main :: proc() {
-	if val, ok := eval_expr("(4 << 1) * 30"); ok {
-		fmt.println(val)
-	}
-}
