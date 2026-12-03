@@ -44,9 +44,8 @@ TokenType :: enum u8 {
 	XOR,               // '~'
 	SHIFT_LEFT,        // '<<'
 	SHIFT_RIGHT,       // '>>'
-	WHOLE_NUMBER,      // '42', '4.0'
-	FRACTIONAL_NUMBER, // '4.4', '2.2'
+	WHOLE_NUMBER,      // '42'
+	FRACTIONAL_NUMBER, // '4.0', '4.4', '2.2'
 	ERROR,
 	END,
-}
 ```
