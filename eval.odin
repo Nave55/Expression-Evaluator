@@ -233,17 +233,18 @@ _parser_error :: proc(p: ^Parser, tok: Token, msg: string) {
 	if p.had_error { return }
 
 	s := p.scanner
-
 	if tok.type == .END || tok.start >= len(s.source) {
 		p.error = _format_end_error(s, msg)
 		p.had_error = true
 		return
 	}
 
-	s.start = tok.start
-	r := rune(s.source[tok.start])
-
-	p.error = _format_error(s, r, msg)
+	if len(tok.lexeme) > 0 {
+		p.error = _format_token_error(s, tok, msg)
+	} else {
+		s.start = tok.start
+		p.error = _format_error(s, rune(s.source[tok.start]), msg)
+	}
 	p.had_error = true
 }
 
@@ -308,8 +309,7 @@ _right_error_msg :: proc(op: TokenType) -> string {
 	case .AND: return "Cannot perform bitwise AND using a fractional number"
 	case .SHIFT_LEFT: return "Cannot perform left shift using a fractional number"
 	case .SHIFT_RIGHT: return "Cannot perform right shift using a fractional number"
-	case .PERCENT: return "Cannot perform modulo on a fractional number"
-	case .PERCENT_PERCENT: return "Cannot perform modulo using a fractional number"
+	case .PERCENT, .PERCENT_PERCENT: return "Cannot perform modulo on a fractional number"
 	}
 	return "Invalid fractional operand"
 }
@@ -343,20 +343,17 @@ _check_binary_op :: proc(p: ^Parser, op: TokenType, right: Parsed_Expr) -> bool 
 	#partial switch op {
 	case .SLASH:
 		if right.val == 0 {
-			p.error = _format_token_error(p.scanner, right.tok, "Division by zero")
-			p.had_error = true
+			_parser_error(p, right.tok, "Division by zero")
 			return false
 		}
 	case .PERCENT, .PERCENT_PERCENT:
 		if int(right.val) == 0 {
-			p.error = _format_token_error(p.scanner, right.tok, "Modulo by zero")
-			p.had_error = true
+			_parser_error(p, right.tok, "Modulo by zero")
 			return false
 		}
 	case .SHIFT_LEFT, .SHIFT_RIGHT:
 		if right.val < 0 || right.val >= 64 {
-			p.error = _format_token_error( p.scanner, right.tok, "Shift count must be between 0 and 63")
-			p.had_error = true
+			_parser_error( p, right.tok, "Shift count must be between 0 and 63")
 			return false
 		}
 	}
@@ -380,8 +377,7 @@ _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> Parsed_Expr {
 		_advance_parser(p)
 
 		if _requires_whole(op_tok.type) && left.is_fractional {
-			p.error = _format_token_error(p.scanner, left.tok, _left_error_msg(op_tok.type))
-			p.had_error = true
+			_parser_error(p, left.tok, _left_error_msg(op_tok.type))
 			return {}
 		}
 
@@ -390,14 +386,12 @@ _parse_precedence :: proc(p: ^Parser, min_prec: Precedence) -> Parsed_Expr {
 		if p.had_error { return {} }
 
 		if _requires_whole(op_tok.type) && right.is_fractional {
-			p.error = _format_token_error(p.scanner, right.tok, _right_error_msg(op_tok.type))
-			p.had_error = true
+			_parser_error(p, right.tok, _right_error_msg(op_tok.type))
 			return {}
 		}
 
 		if (op_tok.type == .SHIFT_LEFT || op_tok.type == .SHIFT_RIGHT) && right.is_negative {
-			p.error = _format_token_error(p.scanner, right.tok, _shift_neg_error_msg(op_tok.type))
-			p.had_error = true
+			_parser_error(p, right.tok, _shift_neg_error_msg(op_tok.type))
 			return {}
 		}
 
@@ -487,6 +481,7 @@ parse_expression :: proc(p: ^Parser) -> (val: f64, ok: bool) {
 
 	return parsed.val, true
 }
+
 eval_expr :: proc(source: string, print_error := false) -> (f64, bool) #optional_ok {
 	parser := Parser{}
 	init_parser(&parser, source)
